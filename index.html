@@ -1,0 +1,228 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>body{margin:0}</style>
+<title>Le Comptoir Mobile</title>
+<meta name="claude:search" content="Démo d'un showroom immersif d'iPhone à Cotonou. Le défilement fait tourner les téléphones en 3D et change de modèle ; on choisit le stockage et on prépare une commande WhatsApp. Catalogue et prix d'exemple.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;800&family=Manrope:wght@400;600;700&display=swap">
+<style>
+/* Layout : scène 3D plein écran fixe, un chapitre de défilement par modèle, fiche flottante */
+:root{color-scheme:dark;--bg:#05080d;--fg:#f2f5f9;--mute:#aab6c6;--glass:rgba(14,20,30,.55);--line:rgba(255,255,255,.14);--fd:'Sora',system-ui,sans-serif;--fb:'Manrope',system-ui,sans-serif}
+@property --glow{syntax:'<color>';inherits:true;initial-value:#3f6ca8}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 var(--fb)}
+*{box-sizing:border-box}
+#scene{position:fixed;inset:0;transition:--glow 1s;overflow:hidden;
+ background:radial-gradient(ellipse 50% 9% at var(--px) var(--floor),color-mix(in srgb,var(--glow) 75%,transparent),transparent 70%),radial-gradient(circle at var(--px) 42%,color-mix(in srgb,var(--glow) 55%,#05080d),#05080d 68%);--px:58%;--floor:84%}
+#giant{position:absolute;left:var(--px);top:40%;transform:translate(-50%,-50%);font:800 min(19vw,260px)/1 var(--fd);white-space:nowrap;letter-spacing:-.04em;color:transparent;-webkit-text-stroke:1px rgba(255,255,255,.22);pointer-events:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+.top{position:fixed;z-index:2;top:env(safe-area-inset-top,0px);left:0;right:0;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-block:14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));pointer-events:none}
+.top b{font-family:var(--fd)}.top span{color:var(--mute);font-size:.8rem}
+.card{position:fixed;z-index:2;left:max(24px,env(safe-area-inset-left,0px));top:50%;transform:translateY(-50%);width:330px;padding:22px;border-radius:24px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(18px);display:flex;flex-direction:column;gap:12px}
+h1{font:800 1.7rem/1.15 var(--fd);margin:0;text-wrap:balance}
+.note{color:var(--mute);font-size:.82rem}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{font:600 .85rem var(--fb);color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer}
+button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #8cc2ff;outline-offset:2px}
+.price{font:800 1.7rem var(--fd);font-variant-numeric:tabular-nums}
+.order{display:block;text-align:center;background:var(--fg);color:var(--bg);border-radius:14px;padding:13px;font-weight:700;text-decoration:none}
+nav{position:fixed;z-index:2;right:max(16px,env(safe-area-inset-right,0px));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+nav button{border:0;padding:6px 0;color:var(--mute);display:flex;align-items:center;gap:10px}
+nav button::after{content:"";width:8px;height:8px;border-radius:9px;background:currentColor}
+nav button[aria-pressed="true"]{background:none;color:var(--fg)}nav button[aria-pressed="true"]::after{width:28px}
+.hint{position:fixed;z-index:2;bottom:calc(14px + env(safe-area-inset-bottom,0px));left:var(--hx,58%);transform:translateX(-50%);white-space:nowrap;color:var(--mute);font-size:.8rem;pointer-events:none}
+#load{position:fixed;z-index:2;top:64px;left:0;right:0;text-align:center;color:var(--mute);pointer-events:none;padding-inline:16px}
+details{position:fixed;z-index:3;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));max-width:min(360px,calc(100% - 32px));font-size:.75rem;color:var(--mute);text-align:right}
+details p{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:left;max-height:50vh;overflow:auto}
+details a{color:inherit}
+.chapter{height:100vh;height:100svh}
+@media (max-width:760px){
+ #scene{--px:50%;--floor:60%}#giant{top:32%;font-size:17vw}
+ .card{left:10px;right:44px;width:auto;top:auto;transform:none;bottom:calc(36px + env(safe-area-inset-bottom,0px));padding:14px;gap:8px}
+ h1{font-size:1.2rem}.price{font-size:1.3rem}.order{padding:10px}button{padding:6px 11px}
+ nav{top:34%}nav span{display:none}.hint{display:none}#copy,#avail{display:none}
+}
+</style>
+<div id="scene"><div id="giant" aria-hidden="true"></div><canvas id="c" aria-label="Téléphone en 3D, glisser pour le faire tourner"></canvas></div>
+<div class="top"><b id="shop"></b><span>Démo : boutique fictive, prix d'exemple</span></div>
+<div id="load" role="status"></div>
+<div class="card">
+  <div><h1 id="name"></h1><div class="note" id="desc"></div></div>
+  <div class="row" id="storage" aria-label="Stockage"></div>
+  <div><div class="price" id="price"></div><div class="note" id="avail">Disponibilité à confirmer avec la boutique</div></div>
+  <a class="order" id="order" target="_blank" rel="noopener">Commander sur WhatsApp</a>
+  <button id="copy">Copier le message de commande</button>
+  <div class="note" id="msg" hidden style="user-select:all"></div>
+</div>
+<nav id="list" aria-label="Modèles"></nav>
+<div class="hint">Faites défiler pour changer de modèle, glissez pour tourner</div>
+<details><summary>Crédits 3D</summary><p id="credits"></p></details>
+<main id="track"></main>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+// ===== À PERSONNALISER =====
+const SHOP = { name: "Le Comptoir Mobile · Cotonou", whatsapp: "" }; // ex. "229XXXXXXXXXX"
+// file : modèle 3D · turn : rotation (radians) pour mettre le dos face à "Dos"
+const SF = "https://sketchfab.com/";
+const MODELS = [
+  {n:"iPhone 14 Pro",     file:"14pro", glow:"#6f7f9e", repair:true,    turn:Math.PI, color:"Noir",      s:{"128 Go":390000,"256 Go":450000}, by:"mister dude",  lic:"CC BY 4.0", src:SF+"3d-models/iphone-14-pro-5cb0778041a34f09b409a38c687bb1d4"},
+  {n:"iPhone 15 Pro",     file:"15pro", glow:"#3f6ca8",    turn:Math.PI, color:"Bleu",      s:{"128 Go":520000,"256 Go":590000}, by:"polyman",      lic:"CC BY 4.0", src:SF+"3d-models/apple-iphone-15-pro-blue-8c005a4015bb438a9179d0b4037d694d"},
+  {n:"iPhone 16",         file:"16", glow:"#2fa79d",       turn:Math.PI, color:"Sarcelle",  s:{"128 Go":500000,"256 Go":570000}, by:"EV_car2013",   lic:"CC BY 4.0", screen:"HdvB", hide:["BqNV","ZxGm","NsEI","zEHl"], src:SF+"3d-models/iphone-16-teal-free-c7f900aa7ac547a487f1ba3082dac96a"},
+  {n:"iPhone 16 Pro Max", file:"16promax", glow:"#b09477", turn:0, color:"Sable",     s:{"256 Go":780000,"512 Go":900000}, by:"Sketcher",     lic:"CC BY 4.0", src:SF+"3d-models/iphone-16-pro-max-dd0073ec4d5e43f8a9e4b20da71badcd"},
+  {n:"iPhone 17 Pro",     file:"17pro", glow:"#6f9a86",    turn:0, color:"Vert sauge",s:{"256 Go":850000,"512 Go":990000}, by:"Ibrahim.Bhl",  lic:"CC BY 4.0", src:SF+"3d-models/iphone-17-pro-4aeeeb41f9d14f96bb3f2589edc3edac"},
+  {n:"iPhone 18 Pro Max", file:"18promax", glow:"#9a2f4a", turn:0, color:"Bordeaux",  s:{"256 Go":1050000,"512 Go":1190000},by:"extraakash",  lic:"Sketchfab Standard", src:SF+"3d-models/apple-iphone-18-pro-max-burgundy-2026-604acc18b5d5455d820a16359b45b003"}
+];
+// ===========================
+
+const $ = id => document.getElementById(id);
+const fcfa = v => v.toLocaleString("fr-FR") + " FCFA";
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let cur = -1, storage = "128 Go", phone3d = null, THREE, GLTFLoader, MeshoptDecoder, RoomEnvironment;
+const goTo = i => scrollTo({top: i*$("track").firstChild.offsetHeight, behavior: calm ? "auto" : "smooth"});
+
+function card(){
+  const m = MODELS[cur];
+  if (!m.s[storage]) storage = Object.keys(m.s)[0];
+  $("name").textContent = m.n; $("desc").textContent = "Couleur présentée : " + m.color;
+  $("price").textContent = fcfa(m.s[storage]);
+  $("storage").innerHTML = "";
+  Object.keys(m.s).forEach(k => { const b=document.createElement("button"); b.textContent=k; b.setAttribute("aria-pressed",k===storage); b.onclick=()=>{storage=k;card()}; $("storage").appendChild(b); });
+  const text = `Bonjour, je souhaite commander : ${m.n}, ${storage}, couleur ${m.color}, affiché à ${fcfa(m.s[storage])}. Est-il disponible ?`;
+  $("msg").textContent = text; $("copy").textContent = "Copier le message de commande"; $("msg").hidden = true;
+  $("order").href = "https://wa.me/" + SHOP.whatsapp + "?text=" + encodeURIComponent(text);
+}
+function select(i){
+  if (i === cur) return; cur = i;
+  const m = MODELS[i];
+  card();
+  $("scene").style.setProperty("--glow", m.glow);
+  $("giant").textContent = m.n.replace("iPhone ","");
+  [...$("list").children].forEach((b,j)=>b.setAttribute("aria-pressed", i===j));
+  phone3d?.show(i);
+}
+MODELS.forEach((m,i)=>{
+  const s=document.createElement("div"); s.className="chapter"; $("track").appendChild(s);
+  const b=document.createElement("button"); b.innerHTML="<span>"+m.n.replace("iPhone ","")+"</span>"; b.setAttribute("aria-label",m.n); b.onclick=()=>goTo(i); $("list").appendChild(b);
+});
+const progress = () => Math.max(0, Math.min(MODELS.length-1, scrollY / $("track").firstChild.offsetHeight));
+addEventListener("scroll", () => select(Math.round(progress())), {passive:true});
+$("shop").textContent = SHOP.name;
+$("credits").innerHTML = "Modèles 3D (Sketchfab), compressés : " + MODELS.map(m=>`<a href="${m.src}" target="_blank" rel="noopener">${m.n} par ${m.by}</a> (${m.lic==="CC BY 4.0"?'<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>':m.lic})`).join(", ") + ".";
+$("copy").onclick = () => {
+  const fallback = () => { $("msg").hidden = false; getSelection().selectAllChildren($("msg")); };
+  navigator.clipboard.writeText($("msg").textContent).then(()=>$("copy").textContent="Message copié", fallback);
+};
+
+function make3D(){
+  const canvas = $("c");
+  const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.35;
+  const scene = new THREE.Scene();
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
+  const rim = new THREE.DirectionalLight(0xffffff, 2); rim.position.set(-4,2,-3); scene.add(rim);
+  const cam = new THREE.PerspectiveCamera(30,1,.1,100);
+  const rig = new THREE.Group(), phone = new THREE.Group(); rig.add(phone); scene.add(rig);
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const cache = {};
+  let shown = -1;
+
+  // Poussière lumineuse pour donner de la profondeur
+  const N=260, P=new Float32Array(N*3);
+  for(let i=0;i<N;i++) P.set([(Math.random()-.5)*16,(Math.random()-.5)*10,(Math.random()-.5)*8-1],i*3);
+  const dg=new THREE.BufferGeometry(); dg.setAttribute("position",new THREE.BufferAttribute(P,3));
+  const dust=new THREE.Points(dg,new THREE.PointsMaterial({size:.025,color:0xffffff,transparent:true,opacity:.45,depthWrite:false})); scene.add(dust);
+
+  // Centre le modèle, met sa hauteur sur Y, sa tranche sur Z, et l'amène à 4 unités
+  function fit(obj){
+    const size = () => new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+    const wrap = (o,axis,a) => { const g=new THREE.Group(); g.add(o); g.rotation[axis]=a; g.updateMatrixWorld(true); return g; };
+    let s = size();
+    if (s.z > s.y && s.z >= s.x) obj = wrap(obj,"x",-Math.PI/2); else if (s.x > s.y) obj = wrap(obj,"z",Math.PI/2);
+    s = size(); if (s.x < s.z) obj = wrap(obj,"y",Math.PI/2);
+    const box = new THREE.Box3().setFromObject(obj), c = box.getCenter(new THREE.Vector3()), k = 4/box.getSize(s).y;
+    const g = new THREE.Group(); obj.position.sub(c); g.add(obj); g.scale.setScalar(k); return g;
+  }
+  // Le fichier de l'iPhone 16 n'a pas de coordonnées de texture sur l'écran : on les recalcule
+  function screenUV(model, name){
+    model.rotation.y = 0; model.updateMatrixWorld(true);
+    model.traverse(o => {
+      if (!o.isMesh || !o.material.name.startsWith(name)) return;
+      const pos = o.geometry.attributes.position, box = new THREE.Box3().setFromObject(o), v = new THREE.Vector3();
+      const size = box.getSize(new THREE.Vector3()), uv = new Float32Array(pos.count*2);
+      for (let i=0;i<pos.count;i++){
+        v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);
+        uv[2*i] = (box.max.x - v.x)/size.x; uv[2*i+1] = (box.max.y - v.y)/size.y;
+      }
+      o.geometry.setAttribute("uv", new THREE.BufferAttribute(uv,2));
+    });
+  }
+  const load = m => cache[m.file] ??= loader.loadAsync(`models/${m.file}.glb`).then(g => {
+    const model = fit(g.scene);
+    model.traverse(o => { if (o.isMesh && m.hide?.some(h => o.material.name.startsWith(h))) o.visible = false; });
+    // 14 Pro : matière exportée en transparence, avec un ombrage qui noircit l'appareil
+    if (m.repair) model.traverse(o => { if (!o.isMesh) return; const x = o.material;
+      x.transparent = false; x.depthWrite = true; x.aoMap = null; x.side = THREE.FrontSide;
+      x.metalness = .55; x.color.setScalar(1.7); x.envMapIntensity = 1.4; x.needsUpdate = true; });
+    if (m.screen) screenUV(model, m.screen);
+    model.rotation.y = m.turn; return model;
+  }).catch(e => { delete cache[m.file]; throw e; });
+
+  async function ensure(i){
+    const m = MODELS[i];
+    if (!phone.children.length) $("load").textContent = "Chargement du modèle…";
+    try { await load(m); if (cur === i) $("load").textContent = ""; }
+    catch(e) { console.error(e); if (cur === i) $("load").textContent = "Ce modèle 3D n'a pas pu être chargé. Choisissez-le à nouveau pour réessayer."; return; }
+    for (const n of [i+1,i-1]) if (MODELS[n]) load(MODELS[n]).catch(()=>{});
+  }
+  // Le changement de modèle se fait quand le téléphone est de profil ou côté écran
+  async function swap(i){
+    const model = await load(MODELS[i]).catch(()=>null);
+    if (model && cur === i && shown !== i) { phone.clear(); phone.add(model); shown = i; }
+  }
+
+  let dragY=0, dragX=0, drag=null, mx=0, my=0, angle=Math.PI+.4, rise=calm?0:1;
+  canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)};
+  canvas.onpointermove=e=>{if(!drag)return;dragY+=(e.clientX-drag[0])*.01;dragX=Math.max(-.7,Math.min(.7,dragX+(e.clientY-drag[1])*.006));drag=[e.clientX,e.clientY]};
+  canvas.onpointerup=canvas.onpointercancel=()=>drag=null;
+  addEventListener("pointermove",e=>{mx=e.clientX/innerWidth-.5;my=e.clientY/innerHeight-.5});
+  addEventListener("scroll",()=>{dragY=0;dragX=0},{passive:true});
+
+  function resize(){
+    const w=canvas.clientWidth,h=canvas.clientHeight,small=w<=760;
+    renderer.setSize(w,h,false); cam.aspect=w/h;
+    // Décale le centre optique pour laisser la place à la fiche
+    cam.setViewOffset(w,h, small?w*.02:-w*.08, small?h*.14:0, w,h);
+    cam.position.z = small ? Math.max(17, 8/cam.aspect) : 11;
+  }
+  new ResizeObserver(resize).observe(canvas); resize();
+
+  const clock=new THREE.Clock();
+  renderer.setAnimationLoop(()=>{
+    const dt=Math.min(clock.getDelta(),.05), t=clock.elapsedTime, k=1-Math.pow(.002,dt);
+    const p=progress(), f=calm?0:p-Math.round(p);
+    // Au repos : dos de trois quarts. Entre deux modèles : un tour complet
+    const target=Math.PI+.4+f*Math.PI*2+dragY+(calm||drag?0:Math.sin(t*.5)*.25);
+    angle+=(target-angle)*k;
+    rise+=(0-rise)*k*.6;
+    phone.rotation.y=angle; phone.rotation.x+=(dragX-phone.rotation.x)*k; phone.rotation.z=calm?0:-.08+f*.5;
+    rig.position.y=(calm?0:Math.sin(t*.9)*.07)-rise*4;
+    rig.scale.setScalar(1-Math.abs(f)*.45);
+    if(!calm){ cam.position.x+=(mx*1.2-cam.position.x)*k; cam.position.y+=(-my*.8-cam.position.y)*k; dust.rotation.y=t*.02+p*.5; }
+    cam.lookAt(0,0,0);
+    const want=Math.round(p); if(shown!==want) swap(want);
+    renderer.render(scene,cam);
+  });
+  return { show: ensure };
+}
+
+try {
+  const [T,L,D,R] = await Promise.all([import("three"),import("three/addons/loaders/GLTFLoader.js"),import("three/addons/libs/meshopt_decoder.module.js"),import("three/addons/environments/RoomEnvironment.js")]);
+  THREE=T; ({GLTFLoader}=L); ({MeshoptDecoder}=D); ({RoomEnvironment}=R);
+  phone3d = make3D();
+}
+catch(e){ console.error(e); $("load").textContent = "La 3D n'est pas disponible sur cet appareil. Le catalogue et la commande restent utilisables."; }
+select(Math.round(progress()));
+phone3d?.show(cur);
+</script>
