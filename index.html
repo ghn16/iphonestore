@@ -36,13 +36,16 @@ nav button[aria-pressed="true"]{background:none;color:var(--fg)}nav button[aria-
 details{position:fixed;z-index:3;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));max-width:min(360px,calc(100% - 32px));font-size:.75rem;color:var(--mute);text-align:right}
 details p{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:left;max-height:50vh;overflow:auto}
 details a{color:inherit}
-.chapter{height:100vh;height:100svh}
+.chapter{height:100vh;height:100svh;scroll-snap-align:start;scroll-snap-stop:always}
+html{scroll-snap-type:y mandatory}
 @media (max-width:760px){
  #scene{--px:50%;--floor:60%}#giant{top:32%;font-size:17vw}
  .card{left:10px;right:44px;width:auto;top:auto;transform:none;bottom:calc(36px + env(safe-area-inset-bottom,0px));padding:14px;gap:8px}
  h1{font-size:1.2rem}.price{font-size:1.3rem}.order{padding:10px}button{padding:6px 11px}
  nav{top:34%}nav span{display:none}.hint{display:none}#copy,#avail{display:none}
 }
+/* Mobile : pas de flou ni de transition plein écran, scène de hauteur stable */
+@media (max-width:760px),(pointer:coarse){#scene{bottom:auto;height:100vh;height:100lvh;transition:none}.card{backdrop-filter:none;background:rgba(14,20,30,.9)}}
 </style>
 <div id="scene"><div id="giant" aria-hidden="true"></div><canvas id="c" aria-label="Téléphone en 3D, glisser pour le faire tourner"></canvas></div>
 <div class="top"><b id="shop"></b><span>Démo : boutique fictive, prix d'exemple</span></div>
@@ -78,6 +81,7 @@ const MODELS = [
 const $ = id => document.getElementById(id);
 const fcfa = v => v.toLocaleString("fr-FR") + " FCFA";
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const lite = matchMedia("(pointer: coarse), (max-width: 760px)").matches;
 let cur = -1, storage = "128 Go", phone3d = null, THREE, GLTFLoader, MeshoptDecoder, RoomEnvironment;
 const goTo = i => scrollTo({top: i*$("track").firstChild.offsetHeight, behavior: calm ? "auto" : "smooth"});
 
@@ -116,8 +120,8 @@ $("copy").onclick = () => {
 
 function make3D(){
   const canvas = $("c");
-  const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true});
-  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true, powerPreference:"high-performance"});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, lite ? 1.5 : 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.35;
   const scene = new THREE.Scene();
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
@@ -126,13 +130,13 @@ function make3D(){
   const rig = new THREE.Group(), phone = new THREE.Group(); rig.add(phone); scene.add(rig);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const cache = {};
-  let shown = -1;
+  let shown = -1, dirty = true;
 
   // Poussière lumineuse pour donner de la profondeur
   const N=260, P=new Float32Array(N*3);
   for(let i=0;i<N;i++) P.set([(Math.random()-.5)*16,(Math.random()-.5)*10,(Math.random()-.5)*8-1],i*3);
   const dg=new THREE.BufferGeometry(); dg.setAttribute("position",new THREE.BufferAttribute(P,3));
-  const dust=new THREE.Points(dg,new THREE.PointsMaterial({size:.025,color:0xffffff,transparent:true,opacity:.45,depthWrite:false})); scene.add(dust);
+  const dust=new THREE.Points(dg,new THREE.PointsMaterial({size:.025,color:0xffffff,transparent:true,opacity:.45,depthWrite:false})); if (!lite) scene.add(dust);
 
   // Centre le modèle, met sa hauteur sur Y, sa tranche sur Z, et l'amène à 4 unités
   function fit(obj){
@@ -166,20 +170,30 @@ function make3D(){
       x.transparent = false; x.depthWrite = true; x.aoMap = null; x.side = THREE.FrontSide;
       x.metalness = .55; x.color.setScalar(1.7); x.envMapIntensity = 1.4; x.needsUpdate = true; });
     if (m.screen) screenUV(model, m.screen);
+    // La vraie transparence du verre et le vernis coûtent trop cher sur téléphone
+    if (lite) model.traverse(o => { if (!o.isMesh) return; const x = o.material;
+      if (x.transmission > 0) { x.transmission = 0; x.transparent = true; x.opacity = .25; x.depthWrite = false; }
+      if (x.clearcoat > 0) x.clearcoat = 0; });
     model.rotation.y = m.turn; return model;
   }).catch(e => { delete cache[m.file]; throw e; });
 
+  function free(model){
+    model.traverse(o => { if (!o.isMesh) return; o.geometry.dispose();
+      Object.values(o.material).forEach(v => v?.isTexture && v.dispose()); o.material.dispose(); });
+  }
   async function ensure(i){
     const m = MODELS[i];
     if (!phone.children.length) $("load").textContent = "Chargement du modèle…";
     try { await load(m); if (cur === i) $("load").textContent = ""; }
     catch(e) { console.error(e); if (cur === i) $("load").textContent = "Ce modèle 3D n'a pas pu être chargé. Choisissez-le à nouveau pour réessayer."; return; }
-    for (const n of [i+1,i-1]) if (MODELS[n]) load(MODELS[n]).catch(()=>{});
+    // Libère la mémoire des modèles éloignés, précharge le suivant
+    MODELS.forEach((x,j) => { if (Math.abs(j-cur) > 1 && cache[x.file]) { cache[x.file].then(free, ()=>{}); delete cache[x.file]; } });
+    if (MODELS[i+1]) load(MODELS[i+1]).catch(()=>{});
   }
   // Le changement de modèle se fait quand le téléphone est de profil ou côté écran
   async function swap(i){
     const model = await load(MODELS[i]).catch(()=>null);
-    if (model && cur === i && shown !== i) { phone.clear(); phone.add(model); shown = i; }
+    if (model && cur === i && shown !== i) { phone.clear(); phone.add(model); shown = i; dirty = true; }
   }
 
   let dragY=0, dragX=0, drag=null, mx=0, my=0, angle=Math.PI+.4, rise=calm?0:1;
@@ -195,6 +209,7 @@ function make3D(){
     // Décale le centre optique pour laisser la place à la fiche
     cam.setViewOffset(w,h, small?w*.02:-w*.08, small?h*.14:0, w,h);
     cam.position.z = small ? Math.max(17, 8/cam.aspect) : 11;
+    dirty = true;
   }
   new ResizeObserver(resize).observe(canvas); resize();
 
@@ -203,16 +218,18 @@ function make3D(){
     const dt=Math.min(clock.getDelta(),.05), t=clock.elapsedTime, k=1-Math.pow(.002,dt);
     const p=progress(), f=calm?0:p-Math.round(p);
     // Au repos : dos de trois quarts. Entre deux modèles : un tour complet
-    const target=Math.PI+.4+f*Math.PI*2+dragY+(calm||drag?0:Math.sin(t*.5)*.25);
+    const target=Math.PI+.4+f*Math.PI*2+dragY+(calm||lite||drag?0:Math.sin(t*.5)*.25);
     angle+=(target-angle)*k;
     rise+=(0-rise)*k*.6;
     phone.rotation.y=angle; phone.rotation.x+=(dragX-phone.rotation.x)*k; phone.rotation.z=calm?0:-.08+f*.5;
-    rig.position.y=(calm?0:Math.sin(t*.9)*.07)-rise*4;
+    rig.position.y=(calm||lite?0:Math.sin(t*.9)*.07)-rise*4;
     rig.scale.setScalar(1-Math.abs(f)*.45);
-    if(!calm){ cam.position.x+=(mx*1.2-cam.position.x)*k; cam.position.y+=(-my*.8-cam.position.y)*k; dust.rotation.y=t*.02+p*.5; }
+    if(!calm && !lite){ cam.position.x+=(mx*1.2-cam.position.x)*k; cam.position.y+=(-my*.8-cam.position.y)*k; dust.rotation.y=t*.02+p*.5; }
     cam.lookAt(0,0,0);
     const want=Math.round(p); if(shown!==want) swap(want);
-    renderer.render(scene,cam);
+    // Sur mobile, on ne redessine que quand quelque chose bouge
+    const moving = Math.abs(target-angle)>.002 || rise>.002 || Math.abs(dragX-phone.rotation.x)>.002;
+    if (!lite || moving || dirty) { renderer.render(scene,cam); dirty = false; }
   });
   return { show: ensure };
 }
